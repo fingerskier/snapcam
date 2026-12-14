@@ -30,6 +30,7 @@ ApplicationWindow {
     Shortcut { sequence: "Escape"; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = false }
     Shortcut { sequence: "Q"; context: Qt.ApplicationShortcut; onActivated: Qt.quit() }
     Shortcut { sequence: "Space"; context: Qt.ApplicationShortcut; onActivated: backend.snapshot() }
+    Shortcut { sequences: [StandardKey.Copy]; context: Qt.ApplicationShortcut; onActivated: backend.copy() }
     Shortcut { sequence: "R"; context: Qt.ApplicationShortcut; onActivated: backend.toggleRecording() }
     Shortcut { sequence: "C"; context: Qt.ApplicationShortcut; onActivated: backend.nextCamera() }
     Shortcut { sequence: "T"; context: Qt.ApplicationShortcut; enabled: !backend.live; onActivated: backend.retry() }
@@ -38,6 +39,10 @@ ApplicationWindow {
     Connections {
         target: backend
         function onSnapped() { flash.restart() }
+        function onCopied() {
+            win.notice = qsTr("Copied to the clipboard")
+            noticeTimer.restart()
+        }
         function onSaved(path) {
             win.notice = qsTr("Saved %1").arg(path.replace(/^\/home\/[^\/]+/, "~"))
             noticeTimer.restart()
@@ -166,6 +171,12 @@ ApplicationWindow {
                     onClicked: backend.snapshot()
                 }
                 Button {
+                    text: qsTr("Copy")
+                    Material.roundedScale: theme.radius
+                    enabled: backend.live
+                    onClicked: backend.copy()
+                }
+                Button {
                     text: backend.recording ? qsTr("Stop") : qsTr("Record")
                     Material.roundedScale: theme.radius
                     Material.background: backend.recording ? "#ff3b30" : undefined
@@ -199,6 +210,7 @@ ApplicationWindow {
                 Repeater {
                     model: [
                         "Space", qsTr("Take a snapshot"),
+                        "Ctrl+C", qsTr("Copy the picture to the clipboard"),
                         "R", qsTr("Start or stop recording"),
                         "C", qsTr("Next camera"),
                         "O", qsTr("Open the folder"),

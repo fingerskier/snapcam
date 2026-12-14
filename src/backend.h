@@ -53,6 +53,8 @@ public:
     QString lastFile() const { return m_lastFile; }
 
     Q_INVOKABLE void snapshot();
+    // Puts the current picture on the clipboard, without making a file.
+    Q_INVOKABLE void copy();
     Q_INVOKABLE void toggleRecording();
     Q_INVOKABLE void nextCamera();
     Q_INVOKABLE void openFolder();
@@ -84,6 +86,7 @@ signals:
     void errorChanged();
     void saved(const QString &path);
     void snapped();
+    void copied();
 
 private:
     void refreshCameras();

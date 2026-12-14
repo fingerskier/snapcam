@@ -1,11 +1,14 @@
 #include "backend.h"
 
 #include <QBuffer>
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
+#include <QImage>
 #include <QImageReader>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -90,6 +93,12 @@ Backend::~Backend() {
     // mid-recording keeps it.
     m_capture.disconnect(this);
     m_recorder.disconnect(this);
+    // Let go of the camera first: finishing the file can take a while, and
+    // nothing else can use the camera until we do.
+    if (m_capture.state() != QProcess::NotRunning) {
+        m_capture.kill();
+        m_capture.waitForFinished(1000);
+    }
     if (m_recorder.state() != QProcess::NotRunning) {
         m_recorder.closeWriteChannel();
         // A long recording takes a while to finish its file; killing it early
@@ -97,10 +106,6 @@ Backend::~Backend() {
         if (!m_recorder.waitForFinished(60000))
             m_recorder.kill();
         m_recorder.waitForFinished(1000);
-    }
-    if (m_capture.state() != QProcess::NotRunning) {
-        m_capture.kill();
-        m_capture.waitForFinished(1000);
     }
 }
 
@@ -173,7 +178,9 @@ QStringList Backend::deviceUsers(const QString &device, const QString &procDirec
                 const QString stat = read(pid, "stat");
                 const QString parent = stat.mid(stat.lastIndexOf(')') + 1).split(' ', Qt::SkipEmptyParts).value(1);
                 const QString runner = parent.toLongLong() > 1 ? read(parent, "comm") : QString();
-                if (!runner.isEmpty())
+                // Run by hand from a terminal, ffmpeg itself is the thing to close.
+                static const QStringList shells{"bash", "zsh", "sh", "fish", "dash", "nu"};
+                if (!runner.isEmpty() && !shells.contains(runner))
                     user = runner;
             }
             if (user.isEmpty())
@@ -379,6 +386,39 @@ void Backend::snapshot() {
     m_lastFile = path;
     emit snapped();
     emit saved(path);
+}
+
+void Backend::copy() {
+    if (!live()) {
+        if (m_error.isEmpty())
+            setError(tr("The camera isn't running yet."));
+        return;
+    }
+    // PNG is the one picture type every app accepts on paste.
+    const QImage image = QImage::fromData(m_frame, "jpeg");
+    QByteArray png;
+    QBuffer buffer(&png);
+    if (image.isNull() || !buffer.open(QIODevice::WriteOnly) || !image.save(&buffer, "png")) {
+        setError(tr("Can't copy the picture."));
+        return;
+    }
+
+    // wl-copy keeps serving the picture after this window closes, which a
+    // Wayland app's own clipboard can't; without it, ours has to do.
+    const QString wlCopy = QStandardPaths::findExecutable("wl-copy");
+    if (!wlCopy.isEmpty()) {
+        auto *process = new QProcess(this);
+        connect(process, &QProcess::finished, process, &QObject::deleteLater);
+        connect(process, &QProcess::errorOccurred, process, &QObject::deleteLater);
+        process->start(wlCopy, {"--type", "image/png"});
+        process->write(png);
+        process->closeWriteChannel();
+    } else {
+        QGuiApplication::clipboard()->setImage(image);
+    }
+    setError({});
+    emit snapped();
+    emit copied();
 }
 
 void Backend::toggleRecording() {

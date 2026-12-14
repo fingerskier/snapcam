@@ -11,6 +11,7 @@ microphone.
 | Key | Does |
 | --- | --- |
 | Space | Take a snapshot |
+| Ctrl+C | Copy the picture to the clipboard |
 | R | Start or stop recording |
 | C | Next camera |
 | O | Open the folder |
