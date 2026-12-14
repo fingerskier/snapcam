@@ -1,4 +1,4 @@
-QT += core gui quick quickcontrols2 testlib multimedia
+QT += core gui quick quickcontrols2 testlib multimedia network
 CONFIG += c++17 testcase
 TARGET = snapcam_tests
 TEMPLATE = app

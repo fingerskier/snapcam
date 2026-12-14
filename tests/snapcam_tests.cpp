@@ -56,6 +56,30 @@ private slots:
         QCOMPARE(Backend::decodeDivisor(1920, 0), 1);
     }
 
+    void namesWhoHoldsTheCamera()
+    {
+        QTemporaryDir dir;
+        const QString device = dir.filePath("video9");
+        write(device, "");
+        QDir(dir.path()).mkpath("proc/41/fd");
+        QDir(dir.path()).mkpath("proc/42/fd");
+        QDir(dir.path()).mkpath("proc/self/fd");
+        write(dir.filePath("proc/41/comm"), "zoom\n");
+        write(dir.filePath("proc/42/comm"), "idle\n");
+        QVERIFY(QFile::link(device, dir.filePath("proc/41/fd/7")));
+        QVERIFY(QFile::link(dir.filePath("proc/42/comm"), dir.filePath("proc/42/fd/3")));
+
+        // An ffmpeg holding it is reported as the program that ran it.
+        QDir(dir.path()).mkpath("proc/43/fd");
+        QDir(dir.path()).mkpath("proc/40");
+        write(dir.filePath("proc/43/comm"), "ffmpeg\n");
+        write(dir.filePath("proc/43/stat"), "43 (ffmpeg) S 40 43 43 0\n");
+        write(dir.filePath("proc/40/comm"), "cam-snap\n");
+        QVERIFY(QFile::link(device, dir.filePath("proc/43/fd/5")));
+
+        QCOMPARE(Backend::deviceUsers(device, dir.filePath("proc")), (QStringList{"zoom", "cam-snap"}));
+    }
+
     void themeFallsBack()
     {
         QTemporaryDir dir;

@@ -1,4 +1,4 @@
-QT += core gui qml quick quickcontrols2 multimedia
+QT += core gui qml quick quickcontrols2 multimedia network
 
 CONFIG += c++17 release
 TARGET = snapcam

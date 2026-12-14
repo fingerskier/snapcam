@@ -1,8 +1,10 @@
 #include "backend.h"
 
 #include <QBuffer>
+#include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
 #include <QRegularExpression>
@@ -46,8 +48,17 @@ Backend::Backend(const QString &pictureDirectory, const QString &videoDirectory,
         stopRecording();
         m_frame.clear();
         emit liveChanged();
-        if (m_index >= 0)
+        if (m_index < 0)
+            return;
+        // Only one program can read a camera at a time. Say so plainly, and
+        // who has it when we can tell, instead of passing on ffmpeg's words.
+        if (reason.contains("Device or resource busy")) {
+            const QStringList users = deviceUsers(QString::fromUtf8(m_cameraDevices.value(m_index).id()));
+            setError(users.isEmpty() ? tr("The camera is in use by another program. Close it and try again.")
+                                     : tr("The camera is in use by %1. Close it and try again.").arg(users.join(", ")));
+        } else {
             setError(reason.isEmpty() ? tr("The camera stopped.") : tr("The camera stopped: %1").arg(reason));
+        }
     });
 
     connect(&m_recorder, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
@@ -132,6 +143,47 @@ int Backend::decodeDivisor(int frameWidth, int shownWidth) {
     while (divisor < 8 && shownWidth > 0 && frameWidth / (divisor * 2) >= shownWidth)
         divisor *= 2;
     return divisor;
+}
+
+QStringList Backend::deviceUsers(const QString &device, const QString &procDirectory) {
+    QStringList users;
+    const QString target = QFileInfo(device).canonicalFilePath();
+    const QString self = QString::number(QCoreApplication::applicationPid());
+    const auto pids = QDir(procDirectory).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const auto &pid : pids) {
+        bool number = false;
+        pid.toLongLong(&number);
+        if (!number || pid == self || target.isEmpty())
+            continue;
+        // Other users' processes can't be read, and are simply skipped.
+        const QDir descriptors(procDirectory + "/" + pid + "/fd");
+        const auto entries = descriptors.entryList(QDir::Files | QDir::System | QDir::NoDotAndDotDot);
+        for (const auto &entry : entries) {
+            if (QFile::symLinkTarget(descriptors.filePath(entry)) != target)
+                continue;
+            auto read = [&](const QString &process, const QString &file) {
+                QFile f(procDirectory + "/" + process + "/" + file);
+                return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()).trimmed() : QString();
+            };
+            QString user = read(pid, "comm");
+            // ffmpeg is a helper nobody started by hand; the program that ran
+            // it (another Snapcam, a script) is the name that means something.
+            // The parent's id is the second field after the name in "stat".
+            if (user == "ffmpeg") {
+                const QString stat = read(pid, "stat");
+                const QString parent = stat.mid(stat.lastIndexOf(')') + 1).split(' ', Qt::SkipEmptyParts).value(1);
+                const QString runner = parent.toLongLong() > 1 ? read(parent, "comm") : QString();
+                if (!runner.isEmpty())
+                    user = runner;
+            }
+            if (user.isEmpty())
+                user = pid;
+            if (!users.contains(user))
+                users << user;
+            break;
+        }
+    }
+    return users;
 }
 
 void Backend::refreshCameras() {

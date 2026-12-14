@@ -14,6 +14,7 @@ microphone.
 | R | Start or stop recording |
 | C | Next camera |
 | O | Open the folder |
+| T | Try the camera again |
 | ? | Show or hide the help |
 | Q | Quit |
 
@@ -31,3 +32,12 @@ One `ffmpeg` process owns the camera and streams its JPEG frames to the app.
 The preview decodes them, a snapshot saves one as is, and a recording pipes
 them to a second `ffmpeg` that encodes the file, so recording never
 interrupts the view.
+
+Only one program can read a camera at a time. If something else has it,
+Snapcam says which program and offers to try again, and opening Snapcam twice
+brings the first window forward.
+
+## License
+
+Apache 2.0. The theme and translation code comes from Omacut and Monologue
+under the MIT License; see `NOTICE`.

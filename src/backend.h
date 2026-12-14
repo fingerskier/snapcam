@@ -56,6 +56,8 @@ public:
     Q_INVOKABLE void toggleRecording();
     Q_INVOKABLE void nextCamera();
     Q_INVOKABLE void openFolder();
+    // Opens the camera again, after whatever held it has let go.
+    Q_INVOKABLE void retry() { openCamera(); }
 
     // The camera to start on: the first that isn't built into the laptop, since
     // the point is the one on a cord. Falls back to the first, or -1 for none.
@@ -67,6 +69,9 @@ public:
     // How far to shrink a frame while decoding it (1, 2, 4 or 8) and still
     // cover the width it is shown at.
     static int decodeDivisor(int frameWidth, int shownWidth);
+    // Names of the other programs holding a device open, read from /proc, so
+    // "the camera is busy" can say who has it.
+    static QStringList deviceUsers(const QString &device, const QString &procDirectory = "/proc");
 
 signals:
     void camerasChanged();

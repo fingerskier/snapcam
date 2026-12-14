@@ -32,6 +32,7 @@ ApplicationWindow {
     Shortcut { sequence: "Space"; context: Qt.ApplicationShortcut; onActivated: backend.snapshot() }
     Shortcut { sequence: "R"; context: Qt.ApplicationShortcut; onActivated: backend.toggleRecording() }
     Shortcut { sequence: "C"; context: Qt.ApplicationShortcut; onActivated: backend.nextCamera() }
+    Shortcut { sequence: "T"; context: Qt.ApplicationShortcut; enabled: !backend.live; onActivated: backend.retry() }
     Shortcut { sequence: "O"; context: Qt.ApplicationShortcut; onActivated: backend.openFolder() }
 
     Connections {
@@ -66,16 +67,27 @@ ApplicationWindow {
             NumberAnimation on opacity { id: flash; running: false; from: 0.7; to: 0; duration: 250 }
         }
 
-        Label {
+        Column {
             anchors.centerIn: view
             width: Math.min(view.width - 48, 520)
             visible: backend.error !== ""
-            text: backend.error
-            wrapMode: Text.WordWrap
-            horizontalAlignment: Text.AlignHCenter
-            font.pixelSize: 18
-            color: "#ff8a80"
-            background: Rectangle { color: "#cc0e0e10"; radius: theme.radius; anchors.fill: parent; anchors.margins: -12 }
+            spacing: 16
+            Label {
+                width: parent.width
+                text: backend.error
+                wrapMode: Text.WordWrap
+                horizontalAlignment: Text.AlignHCenter
+                font.pixelSize: 18
+                color: "#ff8a80"
+                background: Rectangle { color: "#cc0e0e10"; radius: theme.radius; anchors.fill: parent; anchors.margins: -12 }
+            }
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: !backend.live && backend.cameras.length > 0
+                text: qsTr("Try again")
+                Material.roundedScale: theme.radius
+                onClicked: backend.retry()
+            }
         }
 
         Rectangle {
@@ -190,6 +202,7 @@ ApplicationWindow {
                         "R", qsTr("Start or stop recording"),
                         "C", qsTr("Next camera"),
                         "O", qsTr("Open the folder"),
+                        "T", qsTr("Try the camera again"),
                         "?", qsTr("Show or hide this help"),
                         "Q", qsTr("Quit")
                     ]
