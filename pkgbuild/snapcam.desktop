@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Snapcam
+Comment=Look through a webcam, take a snapshot or record a video
+Exec=snapcam
+Icon=snapcam
+Terminal=false
+Categories=AudioVideo;Video;Utility;
+StartupWMClass=snapcam
