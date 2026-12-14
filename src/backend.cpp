@@ -27,6 +27,14 @@ Backend::Backend(const QString &pictureDirectory, const QString &videoDirectory,
       m_videoDirectory(!videoDirectory.isEmpty() ? videoDirectory
                            : QStandardPaths::writableLocation(QStandardPaths::MoviesLocation) + "/cam") {
     connect(&m_capture, &QProcess::readyReadStandardOutput, this, &Backend::readFrames);
+    connect(&m_recorder, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        m_recording = false;
+        m_recordingTick.stop();
+        emit recordingChanged();
+        setError(tr("ffmpeg is missing. Install it to record."));
+    });
     connect(&m_capture, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart)
             setError(tr("ffmpeg is missing. Install it to use the camera."));
@@ -42,10 +50,15 @@ Backend::Backend(const QString &pictureDirectory, const QString &videoDirectory,
             setError(reason.isEmpty() ? tr("The camera stopped.") : tr("The camera stopped: %1").arg(reason));
     });
 
-    connect(&m_recorder, &QProcess::finished, this, [this] {
-        // An empty or missing file is what a failed recording leaves behind;
-        // only report a recording that is really there.
-        if (QFileInfo(m_recordingFile).size() > 0) {
+    connect(&m_recorder, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+        // It can stop on its own (no microphone, a full disk), so the
+        // recording state follows the process, not just the button.
+        m_recording = false;
+        m_recordingTick.stop();
+        emit recordingChanged();
+        emit elapsedChanged();
+        // Only a clean exit leaves a file worth calling saved.
+        if (code == 0 && status == QProcess::NormalExit && QFileInfo(m_recordingFile).size() > 0) {
             m_lastFile = m_recordingFile;
             emit saved(m_lastFile);
         } else {
@@ -68,7 +81,9 @@ Backend::~Backend() {
     m_recorder.disconnect(this);
     if (m_recorder.state() != QProcess::NotRunning) {
         m_recorder.closeWriteChannel();
-        if (!m_recorder.waitForFinished(5000))
+        // A long recording takes a while to finish its file; killing it early
+        // would leave it unplayable.
+        if (!m_recorder.waitForFinished(60000))
             m_recorder.kill();
         m_recorder.waitForFinished(1000);
     }
@@ -127,18 +142,26 @@ void Backend::refreshCameras() {
         m_names << device.description().section(':', 0, 0).trimmed();
     emit camerasChanged();
 
-    // Stay on the camera in use when another is plugged in or pulled; pick
-    // again only when it is the one that went away.
-    for (int i = 0; i < m_cameraDevices.size(); ++i) {
-        if (!current.isEmpty() && m_cameraDevices[i].id() == current) {
-            if (i != m_index) {
-                m_index = i;
-                emit cameraIndexChanged();
-            }
-            return;
+    // The camera we mean to be on is remembered by name, because a camera on
+    // a loose cord drops off and comes back as a new device. Stay on it while
+    // it is there, return to it when it comes back, and only otherwise fall
+    // back to whatever is left.
+    if (m_wanted.isEmpty() && preferredCamera(m_names) >= 0)
+        m_wanted = m_names[preferredCamera(m_names)];
+    int same = -1;
+    for (int i = 0; i < m_cameraDevices.size(); ++i)
+        if (!current.isEmpty() && m_cameraDevices[i].id() == current)
+            same = i;
+    const int wanted = m_names.indexOf(m_wanted);
+    const bool running = m_capture.state() != QProcess::NotRunning;
+    if (same >= 0 && running && (wanted < 0 || wanted == same)) {
+        if (same != m_index) {
+            m_index = same;
+            emit cameraIndexChanged();
         }
+        return;
     }
-    m_index = preferredCamera(m_names);
+    m_index = wanted >= 0 ? wanted : preferredCamera(m_names);
     emit cameraIndexChanged();
     openCamera();
 }
@@ -147,6 +170,7 @@ void Backend::setCameraIndex(int index) {
     if (index == m_index || index < 0 || index >= m_cameraDevices.size())
         return;
     m_index = index;
+    m_wanted = m_names[index];
     emit cameraIndexChanged();
     openCamera();
 }
@@ -166,6 +190,10 @@ void Backend::closeCamera() {
         m_capture.blockSignals(false);
     }
     m_buffer.clear();
+    // Blank the view, so a camera that fails to open doesn't leave the last
+    // one's picture standing as if it were live.
+    if (auto *sink = qobject_cast<QVideoSink *>(m_sink))
+        sink->setVideoFrame(QVideoFrame());
     if (!m_frame.isEmpty()) {
         m_frame.clear();
         emit liveChanged();
@@ -218,15 +246,21 @@ void Backend::readFrames() {
     const auto frames = takeFrames(m_buffer);
     if (frames.isEmpty())
         return;
-    if (m_recording)
+    // If the encoder falls behind, drop frames rather than queue them without
+    // end; they are stamped on arrival, so the video just skips.
+    if (m_recording && m_recorder.state() == QProcess::Running)
         for (const auto &frame : frames)
-            m_recorder.write(frame);
+            if (m_recorder.bytesToWrite() < 64 * 1024 * 1024)
+                m_recorder.write(frame);
 
     // When frames arrive faster than we draw, only the newest is worth showing.
     const bool wasLive = live();
     m_frame = frames.last();
-    if (!wasLive)
+    if (!wasLive) {
+        // Whatever was wrong while it started is over now.
+        setError({});
         emit liveChanged();
+    }
     show(m_frame);
 }
 

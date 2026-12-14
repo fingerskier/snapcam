@@ -157,7 +157,7 @@ ApplicationWindow {
                     text: backend.recording ? qsTr("Stop") : qsTr("Record")
                     Material.roundedScale: theme.radius
                     Material.background: backend.recording ? "#ff3b30" : undefined
-                    enabled: backend.live
+                    enabled: backend.live && !backend.finishing
                     onClicked: backend.toggleRecording()
                 }
 

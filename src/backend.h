@@ -26,6 +26,7 @@ class Backend : public QObject {
     Q_PROPERTY(int previewWidth READ previewWidth WRITE setPreviewWidth NOTIFY previewWidthChanged)
     Q_PROPERTY(bool live READ live NOTIFY liveChanged)
     Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
+    Q_PROPERTY(bool finishing READ finishing NOTIFY recordingChanged)
     Q_PROPERTY(int elapsed READ elapsed NOTIFY elapsedChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(QString lastFile READ lastFile NOTIFY saved)
@@ -45,6 +46,8 @@ public:
     void setPreviewWidth(int width);
     bool live() const { return !m_frame.isEmpty(); }
     bool recording() const { return m_recording; }
+    // The last recording is still writing out its file; a new one must wait.
+    bool finishing() const { return !m_recording && m_recorder.state() != QProcess::NotRunning; }
     int elapsed() const { return m_recording ? int(m_recordingClock.elapsed() / 1000) : 0; }
     QString error() const { return m_error; }
     QString lastFile() const { return m_lastFile; }
@@ -100,5 +103,5 @@ private:
     bool m_recording = false;
     QElapsedTimer m_recordingClock;
     QTimer m_recordingTick;
-    QString m_error, m_lastFile, m_recordingFile;
+    QString m_error, m_lastFile, m_recordingFile, m_wanted;
 };
